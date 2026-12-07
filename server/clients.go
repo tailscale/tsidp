@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"tailscale.com/util/mak"
 	"tailscale.com/util/rands"
 )
 
@@ -36,6 +37,10 @@ type FunnelClient struct {
 
 	// backwards compatibility for old clients that used a single string
 	RedirectURI string `json:"redirect_uri"`
+
+	// Static is true for clients loaded from the -clients-file. They are not
+	// persisted to the state directory and cannot be changed through the UI or API.
+	Static bool `json:"-"`
 }
 
 const funnelClientsFile = "oidc-funnel-clients.json"
@@ -97,19 +102,95 @@ func (s *IDPServer) LoadFunnelClients() error {
 	return nil
 }
 
-// storeFunnelClientsLocked persists the funnel clients to disk
+// ReadClientsFile reads read-only clients from a JSON array in the file at
+// path, such as a mounted Kubernetes secret. It returns an error if the file
+// has unknown fields, missing fields, invalid redirect URIs or duplicate IDs.
+func ReadClientsFile(path string) ([]*FunnelClient, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var entries []*struct {
+		ID           string   `json:"client_id"`
+		Secret       string   `json:"client_secret"`
+		Name         string   `json:"client_name"`
+		RedirectURIs []string `json:"redirect_uris"`
+	}
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&entries); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+
+	clients := make([]*FunnelClient, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for i, e := range entries {
+		if e == nil {
+			return nil, fmt.Errorf("client %d: must be an object, not null", i)
+		}
+		if e.ID == "" || e.Secret == "" || len(e.RedirectURIs) == 0 {
+			return nil, fmt.Errorf("client %q: client_id, client_secret and redirect_uris are required", e.ID)
+		}
+		if seen[e.ID] {
+			return nil, fmt.Errorf("client %q: duplicate client_id", e.ID)
+		}
+		seen[e.ID] = true
+		for _, uri := range e.RedirectURIs {
+			if errMsg := validateRedirectURI(uri); errMsg != "" {
+				return nil, fmt.Errorf("client %q: invalid redirect URI %q: %s", e.ID, uri, errMsg)
+			}
+		}
+
+		clients = append(clients, &FunnelClient{
+			ID:           e.ID,
+			Secret:       e.Secret,
+			Name:         e.Name,
+			RedirectURIs: e.RedirectURIs,
+			Static:       true,
+		})
+	}
+	return clients, nil
+}
+
+// AddStaticClients adds clients read by ReadClientsFile. It returns an error
+// if a client has the same ID as a stored client.
+func (s *IDPServer) AddStaticClients(clients []*FunnelClient) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, c := range clients {
+		if _, ok := s.funnelClients[c.ID]; ok {
+			return fmt.Errorf("client %q from the clients file has the same ID as a stored client", c.ID)
+		}
+	}
+	for _, c := range clients {
+		mak.Set(&s.funnelClients, c.ID, c)
+	}
+	return nil
+}
+
+// storeFunnelClientsLocked persists the funnel clients to disk, except static clients
 // Caller must hold s.mu lock
 func (s *IDPServer) storeFunnelClientsLocked() error {
 	var buf bytes.Buffer
 
-	// backwards compat. add a redirect_uri field so clients are compatible with older tsidp versions
-	for _, c := range s.funnelClients {
+	clients := make(map[string]*FunnelClient, len(s.funnelClients))
+	for id, c := range s.funnelClients {
+		if c.Static {
+			continue
+		}
+
+		// backwards compat. add a redirect_uri field so clients are compatible with older tsidp versions
 		if c.RedirectURI == "" && len(c.RedirectURIs) > 0 {
 			c.RedirectURI = c.RedirectURIs[0] // Use the first redirect URI for backwards compatibility
 		}
+
+		clients[id] = c
 	}
 
-	if err := json.NewEncoder(&buf).Encode(s.funnelClients); err != nil {
+	if err := json.NewEncoder(&buf).Encode(clients); err != nil {
 		return err
 	}
 
@@ -158,6 +239,10 @@ func (s *IDPServer) serveClients(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case "DELETE":
+		if c.Static {
+			writeHTTPError(w, r, http.StatusForbidden, ecAccessDenied, "static clients from the clients file can't be changed", nil)
+			return
+		}
 		s.serveDeleteClient(w, r, path)
 	case "GET":
 		json.NewEncoder(w).Encode(&FunnelClient{

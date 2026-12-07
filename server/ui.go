@@ -116,6 +116,7 @@ func (s *IDPServer) handleClientsList(w http.ResponseWriter, r *http.Request) {
 			Name:         c.Name,
 			RedirectURIs: c.RedirectURIs,
 			HasSecret:    c.Secret != "",
+			Static:       c.Static,
 		})
 	}
 	s.mu.Unlock()
@@ -242,10 +243,16 @@ func (s *IDPServer) handleEditClient(w http.ResponseWriter, r *http.Request) {
 			RedirectURIs: client.RedirectURIs,
 			HasSecret:    client.Secret != "",
 			IsEdit:       true,
+			Static:       client.Static,
 		}
 		if err := s.renderClientForm(w, data); err != nil {
 			writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "failed to render form", err)
 		}
+		return
+	}
+
+	if r.Method == "POST" && client.Static {
+		writeHTTPError(w, r, http.StatusForbidden, ecAccessDenied, "static clients from the clients file can't be changed", nil)
 		return
 	}
 
@@ -365,6 +372,7 @@ type clientDisplayData struct {
 	HasSecret    bool
 	IsNew        bool
 	IsEdit       bool
+	Static       bool
 	Success      string
 	Error        string
 }

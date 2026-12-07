@@ -189,6 +189,7 @@ The `tsidp-server` is configured by several command-line flags:
 | `-enable-sts`                  | Enable OAuth token exchange using RFC 8693                                                         | disabled |
 | `-advertise-tags <tags>`       | Comma-separated advertise tags (e.g. `tag:tsidp`). Required when using OAuth client secrets        | `""`     |
 | `-login-server <url>`          | Base URL of a non-Tailscale control server (e.g. Headscale). Must be an http(s) URL                | `""`     |
+| `-clients-file <path>`         | Load read-only OIDC clients from a JSON file. See [Static clients](#static-clients)                | `""`     |
 | `-log <level>`                 | Set logging level: `debug`, `info`, `warn`, `error`                                                | `info`   |
 | `-debug-all-requests`          | For development. Prints all requests and responses                                                 | disabled |
 | `-debug-tsnet`                 | For development. Enables debug level logging with tsnet connection                                 | disabled |
@@ -237,6 +238,24 @@ The Docker image exposes the CLI flags through environment variables. If omitted
 | `TS_AUTHKEY_FILE=<path>`                 | `-authkey-file <path>`     |
 | `TS_ADVERTISE_TAGS=<tags>`               | `-advertise-tags <tags>`   |
 | `TS_LOGIN_SERVER=<url>`                  | `-login-server <url>`      |
+| `TSIDP_CLIENTS_FILE=<path>`              | `-clients-file <path>`     |
+
+### Static clients
+
+To manage OIDC clients as code, for example from a Kubernetes secret, put them in a JSON file and pass its path with `-clients-file` or `TSIDP_CLIENTS_FILE`:
+
+```json
+[
+  {
+    "client_id": "grafana",
+    "client_secret": "a-long-random-secret",
+    "client_name": "Grafana",
+    "redirect_uris": ["https://grafana.example.ts.net/login/generic_oauth"]
+  }
+]
+```
+
+`client_id`, `client_secret` and `redirect_uris` are required, and `client_name` is optional. tsidp reads the file once at startup, before it joins the tailnet, so restart tsidp after you change it. tsidp refuses to start if the file is missing, has other fields, repeats a `client_id`, or uses a `client_id` that is already in the state directory. Static clients are not saved to the state directory and cannot be edited, deleted or have their secret regenerated in the UI or the `/clients/` API. Clients created in the UI or through dynamic client registration keep working as before.
 
 ## Application Configuration Guides (WIP)
 
