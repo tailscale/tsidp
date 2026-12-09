@@ -84,12 +84,19 @@ func (s *IDPServer) serveUserInfo(w http.ResponseWriter, r *http.Request) {
 	// Sub is always included (openid scope is mandatory)
 	ui.Sub = ar.RemoteUser.Node.User.String()
 
-	// Always include user profile information if available
-	ui.Name = ar.RemoteUser.UserProfile.DisplayName
-	ui.Picture = ar.RemoteUser.UserProfile.ProfilePicURL
-	ui.Email = s.realishEmail(ar.RemoteUser.UserProfile.LoginName)
-	if username, _, ok := strings.Cut(ar.RemoteUser.UserProfile.LoginName, "@"); ok {
-		ui.Username = username
+	// Only include profile and email claims if the corresponding scopes were
+	// granted to this token, matching the ID token behavior in issueTokens.
+	for _, scope := range ar.Scopes {
+		switch scope {
+		case "email":
+			ui.Email = s.realishEmail(ar.RemoteUser.UserProfile.LoginName)
+		case "profile":
+			ui.Name = ar.RemoteUser.UserProfile.DisplayName
+			ui.Picture = ar.RemoteUser.UserProfile.ProfilePicURL
+			if username, _, ok := strings.Cut(ar.RemoteUser.UserProfile.LoginName, "@"); ok {
+				ui.Username = username
+			}
+		}
 	}
 
 	rules, err := tailcfg.UnmarshalCapJSON[capRule](ar.RemoteUser.CapMap, tailcfg.PeerCapabilityTsIDP)
