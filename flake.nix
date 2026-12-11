@@ -13,8 +13,8 @@
       systems,
     }:
     let
-      goVersion = "1.27.4";
-      goHash = "sha256-c8+4VxrsDAEXdofbhxY9Rqog6XeWcncokaoXZU2aYJk=";
+      goVersion = "1.27.5";
+      goHash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
       eachSystem =
         f:
         nixpkgs.lib.genAttrs (import systems) (
