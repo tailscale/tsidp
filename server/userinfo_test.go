@@ -158,6 +158,7 @@ func TestExtraUserInfo(t *testing.T) {
 					token: {
 						ValidTill:  tt.tokenValidTill,
 						RemoteUser: remoteUser,
+						Scopes:     []string{"openid", "email", "profile"},
 					},
 				},
 			}
@@ -231,6 +232,7 @@ func TestUserInfoRealishEmail(t *testing.T) {
 					token: {
 						ValidTill:  time.Now().Add(1 * time.Minute),
 						RemoteUser: remoteUser,
+						Scopes:     []string{"openid", "email"},
 					},
 				},
 			}
@@ -255,4 +257,80 @@ func TestUserInfoRealishEmail(t *testing.T) {
 		})
 	}
 
+}
+
+// TestUserInfoScopeEnforcement tests that /userinfo only returns the email and
+// profile claims when the corresponding scopes were granted to the token,
+// matching the ID token behavior (OIDC Core section 5.4). A token granted
+// only "openid" must not disclose the user's email, name, picture, or username.
+func TestUserInfoScopeEnforcement(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		scopes  []string
+		wantSet map[string]bool // claims that must be present
+	}{
+		{
+			name:    "openid only",
+			scopes:  []string{"openid"},
+			wantSet: map[string]bool{"sub": true},
+		},
+		{
+			name:    "openid email",
+			scopes:  []string{"openid", "email"},
+			wantSet: map[string]bool{"sub": true, "email": true},
+		},
+		{
+			name:    "openid profile",
+			scopes:  []string{"openid", "profile"},
+			wantSet: map[string]bool{"sub": true, "name": true, "picture": true, "username": true},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			token := "scoped-token"
+			profile := tailcfg.UserProfile{
+				LoginName:     "alice@example.com",
+				DisplayName:   "Alice Example",
+				ProfilePicURL: "https://example.com/alice.jpg",
+			}
+			s := &IDPServer{
+				accessToken: map[string]*AuthRequest{
+					token: {
+						ValidTill: time.Now().Add(1 * time.Minute),
+						Scopes:    tt.scopes,
+						RemoteUser: &apitype.WhoIsResponse{
+							Node:        &tailcfg.Node{ID: 123, User: 456},
+							UserProfile: &profile,
+						},
+					},
+				},
+			}
+			s.SetServerURL("test-idp.test.ts.net", 443)
+
+			req := httptest.NewRequest("GET", "/userinfo", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rr := httptest.NewRecorder()
+			s.ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+			}
+			var resp map[string]any
+			if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if len(resp) != len(tt.wantSet) {
+				t.Errorf("got claims %v, want exactly %v", resp, tt.wantSet)
+			}
+			for claim := range tt.wantSet {
+				if _, ok := resp[claim]; !ok {
+					t.Errorf("missing expected claim %q in %v", claim, resp)
+				}
+			}
+			for claim := range resp {
+				if !tt.wantSet[claim] {
+					t.Errorf("claim %q disclosed without its scope in %v", claim, resp)
+				}
+			}
+		})
+	}
 }
