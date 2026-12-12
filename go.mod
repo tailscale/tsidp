@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	filippo.io/csrf v0.2.1
-	github.com/go-jose/go-jose/v4 v4.1.5
+	github.com/go-jose/go-jose/v4 v4.1.6
 	tailscale.com v1.106.4
 )
 
