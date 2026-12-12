@@ -325,6 +325,12 @@ tbody tr:hover {
   color: rgb(var(--color-success));
 }
 
+.alert-info {
+  background-color: rgb(var(--color-gray-800));
+  border: 1px solid rgb(var(--color-gray-700));
+  color: rgb(var(--color-gray-200));
+}
+
 .alert-error {
   background-color: rgb(var(--color-danger) / 0.1);
   border: 1px solid rgb(var(--color-danger) / 0.3);

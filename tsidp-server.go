@@ -48,6 +48,7 @@ var (
 	flagAdvertiseTags      = flag.String("advertise-tags", envknob.String("TS_ADVERTISE_TAGS"), "comma-separated advertise tags (e.g. tag:tsidp,tag:server); required when using OAuth client secrets")
 	flagAuthKeyFile        = flag.String("authkey-file", envknob.String("TS_AUTHKEY_FILE"), "read the Tailscale auth key from this file instead of TS_AUTHKEY (e.g. for Docker/Kubernetes secrets); don't set both")
 	flagLoginServer        = flag.String("login-server", envknob.String("TS_LOGIN_SERVER"), "base URL of the control server to use instead of the Tailscale default (e.g. a Headscale server); empty means the Tailscale default")
+	flagClientsFile        = flag.String("clients-file", envknob.String("TSIDP_CLIENTS_FILE"), "load read-only OIDC clients from this JSON file (e.g. a Kubernetes secret); they can't be changed in the UI and aren't saved to the state directory")
 
 	// application logging levels
 	flagLogLevel = flag.String("log", cmp.Or(envknob.String("TSIDP_LOG"), "info"), "log levels: debug, info, warn, error")
@@ -94,6 +95,16 @@ func main() {
 	if err != nil {
 		slog.Error("invalid -login-server", slog.Any("error", err))
 		os.Exit(1)
+	}
+
+	var staticClients []*server.FunnelClient
+	if *flagClientsFile != "" {
+		staticClients, err = server.ReadClientsFile(*flagClientsFile)
+		if err != nil {
+			slog.Error("could not read clients file", slog.Any("error", err))
+			os.Exit(1)
+		}
+		slog.Info("read clients file", slog.String("path", *flagClientsFile), slog.Int("count", len(staticClients)))
 	}
 
 	if *flagUseLocalTailscaled {
@@ -242,6 +253,11 @@ func main() {
 	// This ensures OIDC clients persist across restarts
 	if err := srv.LoadFunnelClients(); err != nil {
 		slog.Error("could not load funnel clients", slog.Any("error", err))
+		os.Exit(1)
+	}
+
+	if err := srv.AddStaticClients(staticClients); err != nil {
+		slog.Error("could not load clients file", slog.Any("error", err))
 		os.Exit(1)
 	}
 

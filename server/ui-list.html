@@ -48,14 +48,16 @@
                 {{end}}
             </td>
             <td>
-                {{if .HasSecret}}
+                {{if .Static}}
+                <span class="status-active">Static</span>
+                {{else if .HasSecret}}
                 <span class="status-active">Active</span>
                 {{else}}
                 <span class="status-inactive">No Secret</span>
                 {{end}}
             </td>
             <td>
-                <a href="/edit/{{.ID}}" class="btn btn-secondary btn-small">Edit</a>
+                <a href="/edit/{{.ID}}" class="btn btn-secondary btn-small">{{if .Static}}View{{else}}Edit{{end}}</a>
             </td>
         </tr>
         {{end}}
