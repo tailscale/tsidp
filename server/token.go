@@ -724,6 +724,16 @@ func (s *IDPServer) identifyClient(r *http.Request) string {
 		}
 	}
 
+	// A request that arrived over Funnel is identified only by funnel client
+	// credentials (above). Its RemoteAddr is the Funnel relay node, not the
+	// caller (see ipn.FunnelConn.Src), and WhoIs resolves that relay, so the
+	// local and node checks below would treat any internet caller as a
+	// tailnet node: /introspect would disclose a token's details and token
+	// exchange would accept the caller as the exchanging client.
+	if isFunnelRequest(r) {
+		return ""
+	}
+
 	// Check local client
 	ra, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err == nil && ra.Addr().IsLoopback() {
