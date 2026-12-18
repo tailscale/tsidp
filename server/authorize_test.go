@@ -405,7 +405,7 @@ func TestPKCE(t *testing.T) {
 				if tt.expectErrorCode != "" {
 					var errResp httpErrorResponse
 					if err := json.Unmarshal(rr.Body.Bytes(), &errResp); err != nil {
-						t.Fatalf("expected JSON error response, got: %s", rr.Body.String())
+						t.Fatalf("expected JSON error response, got: %q", rr.Body.String())
 					}
 					if errResp.Error != tt.expectErrorCode {
 						t.Errorf("expected error code %q, got %q", tt.expectErrorCode, errResp.Error)
