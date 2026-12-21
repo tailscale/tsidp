@@ -889,50 +889,88 @@ func TestAuthorizationCodeExpiration(t *testing.T) {
 
 // TestRefreshTokenWithResources tests refresh tokens with resource downscoping (RFC 8707)
 func TestRefreshTokenWithResources(t *testing.T) {
+	const (
+		api1               = "https://api1.example.com"
+		api2               = "https://api2.example.com"
+		noLongerAuthorized = "previously granted resources are no longer authorized"
+	)
+	allowAll := []capRule{{Users: []string{"*"}, Resources: []string{"*"}}}
+	allowAPI1 := []capRule{{Users: []string{"*"}, Resources: []string{api1}}}
 	tests := []struct {
 		name              string
 		originalResources []string
 		refreshResources  []string
-		capMapRules       []capRule
-		expectStatus      int
-		expectError       string
+		// currentRules is the grant WhoIs returns at refresh time, nil for none
+		currentRules     []capRule
+		expectStatus     int
+		expectError      string
+		wantNewResources []string
 	}{
 		{
-			name:              "refresh with resource downscoping",
-			originalResources: []string{"https://api1.example.com", "https://api2.example.com"},
-			refreshResources:  []string{"https://api1.example.com"},
-			capMapRules: []capRule{
-				{
-					Users:     []string{"*"},
-					Resources: []string{"*"},
-				},
-			},
-			expectStatus: http.StatusOK,
+			name:              "downscoping with resource param",
+			originalResources: []string{api1, api2},
+			refreshResources:  []string{api1},
+			currentRules:      allowAll,
+			expectStatus:      http.StatusOK,
+			wantNewResources:  []string{api1},
 		},
 		{
-			name:              "refresh with resource not in original grant",
-			originalResources: []string{"https://api1.example.com"},
-			refreshResources:  []string{"https://api2.example.com"},
-			capMapRules: []capRule{
-				{
-					Users:     []string{"*"},
-					Resources: []string{"*"},
-				},
-			},
-			expectStatus: http.StatusBadRequest,
-			expectError:  "requested resource not in original grant",
+			name:              "resource outside original grant",
+			originalResources: []string{api1},
+			refreshResources:  []string{api2},
+			currentRules:      allowAll,
+			expectStatus:      http.StatusBadRequest,
+			expectError:       "requested resource not in original grant",
 		},
 		{
-			name:              "refresh without resource parameter",
-			originalResources: []string{"https://api1.example.com"},
-			refreshResources:  nil,
-			capMapRules: []capRule{
-				{
-					Users:     []string{"*"},
-					Resources: []string{"*"},
-				},
-			},
-			expectStatus: http.StatusOK,
+			name:              "no resource param",
+			originalResources: []string{api1},
+			currentRules:      allowAll,
+			expectStatus:      http.StatusOK,
+			wantNewResources:  []string{api1},
+		},
+		{
+			name:              "partial revocation, no resource",
+			originalResources: []string{api1, api2},
+			currentRules:      allowAPI1,
+			expectStatus:      http.StatusOK,
+			wantNewResources:  []string{api1},
+		},
+		{
+			name:              "full revocation, no resource",
+			originalResources: []string{api1},
+			currentRules:      []capRule{{Users: []string{"*"}, Resources: []string{"https://other.example.com"}}},
+			expectStatus:      http.StatusBadRequest,
+			expectError:       noLongerAuthorized,
+		},
+		{
+			name:              "grant removed, no resource",
+			originalResources: []string{api1},
+			expectStatus:      http.StatusBadRequest,
+			expectError:       noLongerAuthorized,
+		},
+		{
+			name:              "user removed, no resource",
+			originalResources: []string{api1},
+			currentRules:      []capRule{{Users: []string{"other@example.com"}, Resources: []string{"*"}}},
+			expectStatus:      http.StatusBadRequest,
+			expectError:       noLongerAuthorized,
+		},
+		{
+			name:              "partial revocation, resource param",
+			originalResources: []string{api1, api2},
+			refreshResources:  []string{api1, api2},
+			currentRules:      allowAPI1,
+			expectStatus:      http.StatusOK,
+			wantNewResources:  []string{api1},
+		},
+		{
+			name:              "full revocation, resource param",
+			originalResources: []string{api1, api2},
+			refreshResources:  []string{api1},
+			currentRules:      []capRule{{Users: []string{"*"}, Resources: []string{api2}}},
+			expectStatus:      http.StatusBadRequest,
+			expectError:       "resource validation failed",
 		},
 	}
 
@@ -963,13 +1001,24 @@ func TestRefreshTokenWithResources(t *testing.T) {
 						DisplayName: "Test User",
 					},
 					CapMap: tailcfg.PeerCapMap{
-						"tailscale.com/cap/tsidp": marshalCapRules(tt.capMapRules),
+						"tailscale.com/cap/tsidp": marshalCapRules(allowAll),
 					},
 				},
 			}
 			s.refreshToken[rt] = ar
 			s.funnelClients["test-client"] = ar.FunnelRP
-			s.lc = newTestWhoIsClient(t, ar.RemoteUser, false)
+
+			// The refresh looks the user up again, so WhoIs returns the current
+			// grants while the stored token carries the ones from login.
+			who := *ar.RemoteUser
+			if tt.currentRules != nil {
+				who.CapMap = tailcfg.PeerCapMap{
+					tailcfg.PeerCapabilityTsIDP: marshalCapRules(tt.currentRules),
+				}
+			} else {
+				who.CapMap = nil
+			}
+			s.lc = newTestWhoIsClient(t, &who, false)
 
 			// Create request
 			form := url.Values{
@@ -994,6 +1043,22 @@ func TestRefreshTokenWithResources(t *testing.T) {
 
 			if tt.expectError != "" && !strings.Contains(rr.Body.String(), tt.expectError) {
 				t.Errorf("expected error containing %q, got %q", tt.expectError, rr.Body.String())
+			}
+
+			if rr.Code != http.StatusOK {
+				return
+			}
+
+			var resp oidcTokenResponse
+			if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("failed to unmarshal response: %v", err)
+			}
+			newRT := s.refreshToken[resp.RefreshToken]
+			if newRT == nil {
+				t.Fatal("new refresh token not found in server state")
+			}
+			if !reflect.DeepEqual(newRT.Resources, tt.wantNewResources) {
+				t.Errorf("new refresh token resources = %q, want %q", newRT.Resources, tt.wantNewResources)
 			}
 		})
 	}
