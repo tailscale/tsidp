@@ -283,6 +283,7 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 		writeHTTPError(w, r, http.StatusBadRequest, ecInvalidGrant, "user could not be re-verified", err)
 		return
 	}
+	// ar is now a private copy, safe to modify below
 	arCopy := *ar
 	arCopy.RemoteUser = who
 	ar = &arCopy
@@ -307,10 +308,18 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 			}
 		}
 
-		// Create a copy of authRequest with downscoped resources
-		arCopy := *ar
-		arCopy.Resources = validatedResources
-		ar = &arCopy
+		ar.Resources = validatedResources
+	} else if len(ar.Resources) > 0 {
+		// The original grant carries over. Re-validate it against the grants WhoIs
+		// reports now, so that an ACL change takes effect on refresh once
+		// tailscaled has received it.
+		validatedResources, err := s.validateResourcesForUser(ar.RemoteUser, ar.Resources)
+		if err != nil {
+			writeHTTPError(w, r, http.StatusBadRequest, ecInvalidGrant, "previously granted resources are no longer authorized", err)
+			return
+		}
+
+		ar.Resources = validatedResources
 	}
 
 	s.issueTokens(w, r, ar)
