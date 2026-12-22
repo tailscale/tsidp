@@ -252,17 +252,21 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// A used token stays valid until its replacement is used, because a client
+	// that never received the replacement, such as a browser that dropped the
+	// request, has to send the old one again. A refused request changes
+	// nothing. See retirePredecessorLocked.
 	s.mu.Lock()
 	ar, ok := s.refreshToken[rt]
 	if ok && ar.ValidTill.Before(time.Now()) {
 		ok = false
 	}
-
-	// Delete the refresh token so it can not be reused. It is intentional that
-	// refresh tokens can only be used once to prevent various race conditions.
-	// If the response is an error the user will have to reauthenticate.
-	delete(s.refreshToken, rt)
-
+	if ok {
+		// issueTokens changes the request it is given, so it gets a copy.
+		used := *ar
+		used.PreviousRefreshToken = rt
+		ar = &used
+	}
 	s.mu.Unlock()
 
 	if !ok {
@@ -684,6 +688,7 @@ func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *Auth
 	rtAuth := *ar // copy the authRequest
 	rtAuth.ValidTill = iat.Add(RefreshTokenDuration)
 	mak.Set(&s.refreshToken, rt, &rtAuth)
+	s.retirePredecessorLocked(ar.PreviousRefreshToken)
 	s.mu.Unlock()
 
 	slog.Info("token issued",
@@ -702,6 +707,28 @@ func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *Auth
 		RefreshToken: rt,
 	}); err != nil {
 		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "internal server error", err)
+	}
+}
+
+// refreshTokenGrace is how long a refresh token stays valid after its
+// replacement has been used.
+const refreshTokenGrace = 10 * time.Second
+
+// retirePredecessorLocked runs when the refresh token used has been accepted,
+// which shows the client received it. The token it replaced then has
+// refreshTokenGrace left, for requests that are still in flight with it. This
+// never extends a token. Caller must hold s.mu lock
+func (s *IDPServer) retirePredecessorLocked(used string) {
+	ar, ok := s.refreshToken[used]
+	if !ok {
+		return
+	}
+	prev, ok := s.refreshToken[ar.PreviousRefreshToken]
+	if !ok {
+		return
+	}
+	if end := time.Now().Add(refreshTokenGrace); prev.ValidTill.After(end) {
+		prev.ValidTill = end
 	}
 }
 

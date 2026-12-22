@@ -109,6 +109,10 @@ type AuthRequest struct {
 	// If empty, PKCE is not used for this request.
 	CodeChallengeMethod string
 
+	// PreviousRefreshToken is set on a stored refresh token: the one that was
+	// used to get it.
+	PreviousRefreshToken string
+
 	// remoteUser is the user who is being authenticated.
 	RemoteUser *apitype.WhoIsResponse
 
