@@ -22,7 +22,7 @@
         </div>
         {{end}}
 
-        {{if and .Secret .IsNew}}
+        {{if and .Secret .Created}}
         <div class="client-info">
             <h3>Client Created Successfully!</h3>
             <p class="warning">⚠️ Save both the Client ID and Secret now! The secret will not be shown again.</p>
@@ -45,7 +45,7 @@
         </div>
         {{end}}
 
-        {{if and .Secret .IsEdit}}
+        {{if and .Secret .IsEdit (not .Created)}}
         <div class="secret-display">
             <h3>New Client Secret</h3>
             <p class="warning">⚠️ Save this secret now! It will not be shown again.</p>
@@ -56,7 +56,7 @@
         </div>
         {{end}}
 
-        <form method="POST" class="client-form">
+        <form method="POST"{{if .IsEdit}} action="/edit/{{.ID}}"{{end}} class="client-form">
             <div class="form-group">
                 <label for="name">Client Name</label>
                 <input
@@ -142,6 +142,11 @@
 </main>
 
 <script>
+    {{if .Created}}
+    // Without this, a reload may send the create POST again and makes a second client.
+    history.replaceState(null, "", "/edit/{{.ID}}");
+    {{end}}
+
     function copyValue(input, button) {
         input.select();
         input.setSelectionRange(0, 99999); // For mobile devices

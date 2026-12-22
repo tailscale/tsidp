@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -231,5 +232,64 @@ func TestEditClientDeleteRevokesTokens(t *testing.T) {
 	srv.serveToken(rr, req)
 	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), ecInvalidGrant) {
 		t.Errorf("refresh after delete: got %d, want 400 invalid_grant", rr.Code)
+	}
+}
+
+// TestCreatedClientForm checks the page that a create returns. A second
+// submit of that page must edit the new client, and that page must show
+// the secret only once.
+func TestCreatedClientForm(t *testing.T) {
+	srv := setupTestServer(t, nil)
+	srv.bypassAppCapCheck = true
+	delete(srv.funnelClients, "test-client")
+
+	post := func(path string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("POST %s: got %d: %s", path, rr.Code, rr.Body.String())
+		}
+		return rr
+	}
+
+	created := post("/new", url.Values{"name": {"App"}, "redirect_uris": {"https://rp.example.com/cb"}})
+	if len(srv.funnelClients) != 1 {
+		t.Fatalf("after create: got %d clients, want 1", len(srv.funnelClients))
+	}
+	var client *FunnelClient
+	for _, c := range srv.funnelClients {
+		client = c
+	}
+	if !strings.Contains(created.Body.String(), client.Secret) {
+		t.Error("create response does not show the client secret")
+	}
+
+	form := regexp.MustCompile(`<form[^>]*>`).FindString(created.Body.String())
+	if form == "" {
+		t.Fatal("create response has no form")
+	}
+	// A browser posts a form that has no action to the URL of the page.
+	action := "/new"
+	if m := regexp.MustCompile(`action="([^"]+)"`).FindStringSubmatch(form); m != nil {
+		action = m[1]
+	}
+	post(action, url.Values{"name": {"Renamed"}, "redirect_uris": {"https://rp.example.com/cb"}})
+	if len(srv.funnelClients) != 1 {
+		t.Fatalf("after second submit: got %d clients, want 1", len(srv.funnelClients))
+	}
+	if client.Name != "Renamed" {
+		t.Errorf("client name = %q, want %q", client.Name, "Renamed")
+	}
+
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, httptest.NewRequest("GET", "/edit/"+client.ID, nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /edit/%s: got %d", client.ID, rr.Code)
+	}
+	if strings.Contains(rr.Body.String(), client.Secret) {
+		t.Error("edit page shows the client secret again")
 	}
 }

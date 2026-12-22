@@ -208,7 +208,9 @@ func (s *IDPServer) handleNewClient(w http.ResponseWriter, r *http.Request) {
 			Name:         name,
 			RedirectURIs: redirectURIs,
 			Secret:       clientSecret,
-			IsNew:        true,
+			HasSecret:    true,
+			IsEdit:       true,
+			Created:      true,
 		}
 		s.renderFormSuccess(w, r, successData, "Client created successfully! Save the client secret - it won't be shown again.")
 		return
@@ -365,6 +367,7 @@ type clientDisplayData struct {
 	HasSecret    bool
 	IsNew        bool
 	IsEdit       bool
+	Created      bool // the client was just created; show its ID and secret once
 	Success      string
 	Error        string
 }
