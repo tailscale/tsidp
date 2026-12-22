@@ -279,6 +279,7 @@ func (s *IDPServer) deleteClientTokensLocked(clientID string) {
 			delete(s.refreshToken, token)
 		}
 	}
+	s.persistRefreshTokensLocked()
 }
 
 // serveDynamicClientRegistration handles OAuth 2.0 Dynamic Client Registration (RFC 7591)

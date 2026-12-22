@@ -219,10 +219,15 @@ func (s *IDPServer) CleanupExpiredTokens() {
 	}
 
 	// Clean up refresh tokens (if they have an expiry)
+	refreshChanged := false
 	for token, ar := range s.refreshToken {
 		if !ar.ValidTill.IsZero() && now.After(ar.ValidTill) {
 			delete(s.refreshToken, token)
+			refreshChanged = true
 		}
+	}
+	if refreshChanged {
+		s.persistRefreshTokensLocked()
 	}
 }
 
