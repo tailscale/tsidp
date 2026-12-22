@@ -2021,3 +2021,48 @@ func TestTokenCORSHeaders(t *testing.T) {
 		t.Errorf("expected AccessControl-Allow-Headers to be '*', got %s", ah)
 	}
 }
+
+// TestIntrospectSubMatchesIDToken checks that /introspect reports the same
+// subject as the ID token and /userinfo for the same user.
+func TestIntrospectSubMatchesIDToken(t *testing.T) {
+	s := &IDPServer{
+		serverURL:     "https://idp.test.ts.net",
+		accessToken:   make(map[string]*AuthRequest),
+		funnelClients: make(map[string]*FunnelClient),
+	}
+	s.funnelClients["test-client"] = &FunnelClient{
+		ID:     "test-client",
+		Secret: "test-secret",
+	}
+	remoteUser := &apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{User: 12345},
+		UserProfile: &tailcfg.UserProfile{LoginName: "user@example.com"},
+	}
+	s.accessToken["test-token"] = &AuthRequest{
+		ValidTill:  time.Now().Add(10 * time.Minute),
+		FunnelRP:   s.funnelClients["test-client"],
+		ClientID:   "test-client",
+		Scopes:     []string{"openid"},
+		RemoteUser: remoteUser,
+	}
+
+	form := url.Values{}
+	form.Set("token", "test-token")
+	form.Set("client_id", "test-client")
+	form.Set("client_secret", "test-secret")
+	req := httptest.NewRequest("POST", "/introspect", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	s.serveIntrospect(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rr.Code)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+	if want := remoteUser.Node.User.String(); resp["sub"] != want {
+		t.Errorf("sub = %v, want %q (the ID token and /userinfo subject)", resp["sub"], want)
+	}
+}
