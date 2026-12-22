@@ -6,7 +6,9 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -102,44 +104,66 @@ func (s *IDPServer) LoadFunnelClients() error {
 	return nil
 }
 
-// ReadClientsFile reads read-only clients from a JSON array in the file at
-// path, such as a mounted Kubernetes secret. It returns an error if the file
-// has unknown fields, missing fields, invalid redirect URIs or duplicate IDs.
-func ReadClientsFile(path string) ([]*FunnelClient, error) {
+// ReadStaticClients reads static clients from the JSON array in the file at
+// path, such as a mounted Kubernetes secret. It is exported so that the
+// clients file can be checked before tsidp joins the tailnet, which is
+// before the IDPServer exists. Pass the result to AddStaticClients.
+func ReadStaticClients(path string) ([]*FunnelClient, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 
+	clients, err := parseStaticClients(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return clients, nil
+}
+
+// parseStaticClients parses a JSON array of static clients. It returns an
+// error for unknown fields, data after the array, missing fields, invalid
+// IDs, secrets or redirect URIs, and duplicate IDs.
+func parseStaticClients(r io.Reader) ([]*FunnelClient, error) {
 	var entries []*struct {
 		ID           string   `json:"client_id"`
 		Secret       string   `json:"client_secret"`
 		Name         string   `json:"client_name"`
 		RedirectURIs []string `json:"redirect_uris"`
 	}
-	dec := json.NewDecoder(f)
+	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&entries); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", path, err)
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("unexpected data after the clients array")
 	}
 
 	clients := make([]*FunnelClient, 0, len(entries))
 	seen := make(map[string]bool, len(entries))
 	for i, e := range entries {
 		if e == nil {
-			return nil, fmt.Errorf("client %d: must be an object, not null", i)
+			return nil, fmt.Errorf("entry %d: must be an object, not null", i)
 		}
 		if e.ID == "" || e.Secret == "" || len(e.RedirectURIs) == 0 {
-			return nil, fmt.Errorf("client %q: client_id, client_secret and redirect_uris are required", e.ID)
+			return nil, fmt.Errorf("entry %d (client_id %q): client_id, client_secret and redirect_uris are required", i, e.ID)
+		}
+		if !isUnreserved(e.ID) || !isUnreserved(e.Secret) {
+			return nil, fmt.Errorf("entry %d (client_id %q): client_id and client_secret may only contain letters, digits, '-', '.', '_' and '~'", i, e.ID)
 		}
 		if seen[e.ID] {
-			return nil, fmt.Errorf("client %q: duplicate client_id", e.ID)
+			return nil, fmt.Errorf("entry %d: duplicate client_id %q", i, e.ID)
 		}
 		seen[e.ID] = true
 		for _, uri := range e.RedirectURIs {
-			if errMsg := validateRedirectURI(uri); errMsg != "" {
-				return nil, fmt.Errorf("client %q: invalid redirect URI %q: %s", e.ID, uri, errMsg)
+			errMsg := validateRedirectURI(uri)
+			if errMsg == "" && strings.TrimSpace(uri) != uri {
+				errMsg = "must not start or end with whitespace"
+			}
+			if errMsg != "" {
+				return nil, fmt.Errorf("entry %d (client_id %q): invalid redirect URI %q: %s", i, e.ID, uri, errMsg)
 			}
 		}
 
@@ -148,27 +172,52 @@ func ReadClientsFile(path string) ([]*FunnelClient, error) {
 			Secret:       e.Secret,
 			Name:         e.Name,
 			RedirectURIs: e.RedirectURIs,
-			Static:       true,
 		})
 	}
 	return clients, nil
 }
 
-// AddStaticClients adds clients read by ReadClientsFile. It returns an error
-// if a client has the same ID as a stored client.
+// isUnreserved reports whether s contains only RFC 3986 unreserved
+// characters. Clients form-encode their ID and secret in HTTP Basic auth
+// (RFC 6749 section 2.3.1), and these are the characters that encoding
+// leaves unchanged, so they work whether or not a client encodes them.
+func isUnreserved(s string) bool {
+	for _, c := range s {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case c == '-', c == '.', c == '_', c == '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// AddStaticClients marks clients from ReadStaticClients as static and adds
+// them. Static clients are never saved to the state directory and can't be
+// changed through the UI or API. Call it after LoadFunnelClients, which
+// replaces all clients. It returns an error if a client has the same ID as
+// a stored client.
 func (s *IDPServer) AddStaticClients(clients []*FunnelClient) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, c := range clients {
 		if _, ok := s.funnelClients[c.ID]; ok {
-			return fmt.Errorf("client %q from the clients file has the same ID as a stored client", c.ID)
+			return fmt.Errorf("client_id %q in the clients file is already used by a client in the state directory; change the client_id in the clients file, or remove the existing client from %s", c.ID, s.getFunnelClientsPath())
 		}
 	}
 	for _, c := range clients {
+		c.Static = true
 		mak.Set(&s.funnelClients, c.ID, c)
 	}
 	return nil
+}
+
+// clientResponse is a client as returned by the /clients/ API.
+type clientResponse struct {
+	*FunnelClient
+	Static bool `json:"static,omitempty"`
 }
 
 // storeFunnelClientsLocked persists the funnel clients to disk, except static clients
@@ -245,11 +294,14 @@ func (s *IDPServer) serveClients(w http.ResponseWriter, r *http.Request) {
 		}
 		s.serveDeleteClient(w, r, path)
 	case "GET":
-		json.NewEncoder(w).Encode(&FunnelClient{
-			ID:           c.ID,
-			Name:         c.Name,
-			Secret:       "",
-			RedirectURIs: c.RedirectURIs,
+		json.NewEncoder(w).Encode(clientResponse{
+			FunnelClient: &FunnelClient{
+				ID:           c.ID,
+				Name:         c.Name,
+				Secret:       "",
+				RedirectURIs: c.RedirectURIs,
+			},
+			Static: c.Static,
 		})
 	default:
 		writeHTTPError(w, r, http.StatusMethodNotAllowed, ecInvalidRequest, "method not allowed", nil)
@@ -306,14 +358,17 @@ func (s *IDPServer) serveGetClientsList(w http.ResponseWriter, r *http.Request) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	clients := make([]*FunnelClient, 0, len(s.funnelClients))
+	clients := make([]clientResponse, 0, len(s.funnelClients))
 	for _, c := range s.funnelClients {
-		clients = append(clients, &FunnelClient{
-			ID:           c.ID,
-			Name:         c.Name,
-			Secret:       "", // Don't return secrets
-			RedirectURIs: c.RedirectURIs,
-			CreatedAt:    c.CreatedAt,
+		clients = append(clients, clientResponse{
+			FunnelClient: &FunnelClient{
+				ID:           c.ID,
+				Name:         c.Name,
+				Secret:       "", // Don't return secrets
+				RedirectURIs: c.RedirectURIs,
+				CreatedAt:    c.CreatedAt,
+			},
+			Static: c.Static,
 		})
 	}
 

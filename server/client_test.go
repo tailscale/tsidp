@@ -983,11 +983,11 @@ func TestStaticClients(t *testing.T) {
 		RedirectURIs: []string{"https://stored.example.com/callback"},
 	})
 
-	clients, err := ReadClientsFile(writeClientsFile(t, `[
-		{"client_id": "static", "client_secret": "static-secret", "client_name": "Static App", "redirect_uris": ["https://static.example.com/callback"]}
+	clients, err := ReadStaticClients(writeClientsFile(t, `[
+		{"client_id": "static", "client_secret": "static-Secret_0.9~", "client_name": "Static App", "redirect_uris": ["https://static.example.com/callback"]}
 	]`))
 	if err != nil {
-		t.Fatalf("ReadClientsFile: %v", err)
+		t.Fatalf("ReadStaticClients: %v", err)
 	}
 	if err := s.AddStaticClients(clients); err != nil {
 		t.Fatalf("AddStaticClients: %v", err)
@@ -1010,6 +1010,24 @@ func TestStaticClients(t *testing.T) {
 		}
 	}
 
+	rr = httptest.NewRecorder()
+	s.ServeHTTP(rr, httptest.NewRequest("GET", "/clients/", nil))
+	var listed []struct {
+		ID     string `json:"client_id"`
+		Static bool   `json:"static"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&listed); err != nil {
+		t.Fatalf("GET /clients/: %v", err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("GET /clients/: got %d clients, want 2", len(listed))
+	}
+	for _, c := range listed {
+		if c.Static != (c.ID == "static") {
+			t.Errorf("GET /clients/: client %q has static = %v", c.ID, c.Static)
+		}
+	}
+
 	for _, req := range []*http.Request{
 		httptest.NewRequest("DELETE", "/clients/static", nil),
 		httptest.NewRequest("POST", "/edit/static", strings.NewReader("action=delete")),
@@ -1024,7 +1042,7 @@ func TestStaticClients(t *testing.T) {
 		}
 	}
 
-	if c := s.funnelClients["static"]; c.Secret != "static-secret" || c.Name != "Static App" || c.RedirectURIs[0] != "https://static.example.com/callback" {
+	if c := s.funnelClients["static"]; c.Secret != "static-Secret_0.9~" || c.Name != "Static App" || c.RedirectURIs[0] != "https://static.example.com/callback" {
 		t.Errorf("static client changed: %+v", c)
 	}
 
@@ -1048,11 +1066,11 @@ func TestAddStaticClientsRejectsStoredClientID(t *testing.T) {
 	s := &IDPServer{}
 	mak.Set(&s.funnelClients, "shared", &FunnelClient{ID: "shared", Secret: "stored-secret"})
 
-	clients, err := ReadClientsFile(writeClientsFile(t, `[
+	clients, err := ReadStaticClients(writeClientsFile(t, `[
 		{"client_id": "shared", "client_secret": "file-secret", "redirect_uris": ["https://a.example.com/"]}
 	]`))
 	if err != nil {
-		t.Fatalf("ReadClientsFile: %v", err)
+		t.Fatalf("ReadStaticClients: %v", err)
 	}
 	if err := s.AddStaticClients(clients); err == nil {
 		t.Error("AddStaticClients succeeded, want an error")
@@ -1062,20 +1080,28 @@ func TestAddStaticClientsRejectsStoredClientID(t *testing.T) {
 	}
 }
 
-func TestReadClientsFileRejectsInvalidClients(t *testing.T) {
+func TestReadStaticClientsRejectsInvalidClients(t *testing.T) {
 	for name, contents := range map[string]string{
-		"not an array":        `{"client_id": "a"}`,
-		"null entry":          `[null]`,
-		"unknown field":       `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"], "scope": "openid"}]`,
-		"misspelled field":    `[{"client_id": "a", "client_secret": "s", "redirect_uri": "https://a.example.com/"}]`,
-		"duplicate client_id": `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}, {"client_id": "a", "client_secret": "t", "redirect_uris": ["https://b.example.com/"]}]`,
-		"missing secret":      `[{"client_id": "a", "redirect_uris": ["https://a.example.com/"]}]`,
-		"missing redirect":    `[{"client_id": "a", "client_secret": "s"}]`,
-		"dangerous redirect":  `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["javascript:alert(1)"]}]`,
+		"not an array":         `{"client_id": "a"}`,
+		"null entry":           `[null]`,
+		"unknown field":        `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"], "scope": "openid"}]`,
+		"misspelled field":     `[{"client_id": "a", "client_secret": "s", "redirect_uri": "https://a.example.com/"}]`,
+		"duplicate client_id":  `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}, {"client_id": "a", "client_secret": "t", "redirect_uris": ["https://b.example.com/"]}]`,
+		"missing secret":       `[{"client_id": "a", "redirect_uris": ["https://a.example.com/"]}]`,
+		"missing redirect":     `[{"client_id": "a", "client_secret": "s"}]`,
+		"dangerous redirect":   `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["javascript:alert(1)"]}]`,
+		"padded redirect":      `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/cb "]}]`,
+		"second array":         `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}]` + "\n" + `[{"client_id": "b", "client_secret": "s", "redirect_uris": ["https://b.example.com/"]}]`,
+		"trailing garbage":     `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}] }}} not json`,
+		"bad merge":            `[{"client_id": "a", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}],{"client_id": "b", "client_secret": "s", "redirect_uris": ["https://b.example.com/"]}]`,
+		"colon in client_id":   `[{"client_id": "app:prod", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}]`,
+		"query in client_id":   `[{"client_id": "app?prod", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}]`,
+		"padded client_id":     `[{"client_id": " padded ", "client_secret": "s", "redirect_uris": ["https://a.example.com/"]}]`,
+		"base64 client_secret": `[{"client_id": "a", "client_secret": "q+Zx/9a=", "redirect_uris": ["https://a.example.com/"]}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ReadClientsFile(writeClientsFile(t, contents)); err == nil {
-				t.Error("ReadClientsFile succeeded, want an error")
+			if _, err := ReadStaticClients(writeClientsFile(t, contents)); err == nil {
+				t.Error("ReadStaticClients succeeded, want an error")
 			}
 		})
 	}

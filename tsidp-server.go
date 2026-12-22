@@ -99,7 +99,7 @@ func main() {
 
 	var staticClients []*server.FunnelClient
 	if *flagClientsFile != "" {
-		staticClients, err = server.ReadClientsFile(*flagClientsFile)
+		staticClients, err = server.ReadStaticClients(*flagClientsFile)
 		if err != nil {
 			slog.Error("could not read clients file", slog.Any("error", err))
 			os.Exit(1)

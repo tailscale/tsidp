@@ -255,7 +255,15 @@ To manage OIDC clients as code, for example from a Kubernetes secret, put them i
 ]
 ```
 
-`client_id`, `client_secret` and `redirect_uris` are required, and `client_name` is optional. tsidp reads the file once at startup, before it joins the tailnet, so restart tsidp after you change it. tsidp refuses to start if the file is missing, has other fields, repeats a `client_id`, or uses a `client_id` that is already in the state directory. Static clients are not saved to the state directory and cannot be edited, deleted or have their secret regenerated in the UI or the `/clients/` API. Clients created in the UI or through dynamic client registration keep working as before.
+`client_id`, `client_secret` and `redirect_uris` are required, and `client_name` is optional. `client_id` and `client_secret` may only contain letters, digits, `-`, `.`, `_` and `~`, so that they work in HTTP Basic auth whether or not a client form-encodes them. For example, make a secret with `openssl rand -hex 32`.
+
+tsidp reads the file once at startup, before it joins the tailnet, so restart tsidp after you change it. If the file has a problem, tsidp logs the problem and stops. To fix it:
+
+- If the file is missing or can't be read, check the path you passed, or remove `-clients-file` / `TSIDP_CLIENTS_FILE`.
+- If the file is invalid, fix the entry the error names. tsidp rejects fields other than the four above, data after the JSON array, a repeated `client_id`, and the same invalid redirect URIs as the UI.
+- If a `client_id` is already used by a client in the state directory, change the `client_id` in the file, or remove the existing client from `oidc-funnel-clients.json` in the state directory.
+
+Static clients are not saved to the state directory and cannot be edited, deleted or have their secret regenerated in the UI or the `/clients/` API. The `/clients/` API returns `"static": true` for them. Clients created in the UI or through dynamic client registration keep working as before.
 
 ## Application Configuration Guides (WIP)
 

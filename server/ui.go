@@ -251,12 +251,12 @@ func (s *IDPServer) handleEditClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method == "POST" && client.Static {
-		writeHTTPError(w, r, http.StatusForbidden, ecAccessDenied, "static clients from the clients file can't be changed", nil)
-		return
-	}
-
 	if r.Method == "POST" {
+		if client.Static {
+			writeHTTPError(w, r, http.StatusForbidden, ecAccessDenied, "static clients from the clients file can't be changed", nil)
+			return
+		}
+
 		action := r.FormValue("action")
 
 		if action == "delete" {
