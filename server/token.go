@@ -262,6 +262,7 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 	// refresh tokens can only be used once to prevent various race conditions.
 	// If the response is an error the user will have to reauthenticate.
 	delete(s.refreshToken, rt)
+	s.persistRefreshTokensLocked()
 
 	s.mu.Unlock()
 
@@ -684,6 +685,7 @@ func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *Auth
 	rtAuth := *ar // copy the authRequest
 	rtAuth.ValidTill = iat.Add(RefreshTokenDuration)
 	mak.Set(&s.refreshToken, rt, &rtAuth)
+	s.persistRefreshTokensLocked()
 	s.mu.Unlock()
 
 	slog.Info("token issued",
