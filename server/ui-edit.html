@@ -1,11 +1,11 @@
-{{define "title"}}{{if .IsNew}}Add New Client{{else}}Edit Client{{end}} - Tailscale OIDC Identity Provider{{end}}
+{{define "title"}}{{if .IsNew}}Add New Client{{else if .Static}}View Client{{else}}Edit Client{{end}} - Tailscale OIDC Identity Provider{{end}}
 
 {{define "content"}}
 <main>
     <div class="form-container">
         <div class="form-header">
             <h2>
-                {{if .IsNew}}Add New OIDC Client{{else}}Edit OIDC Client{{end}}
+                {{if .IsNew}}Add New OIDC Client{{else if .Static}}View OIDC Client{{else}}Edit OIDC Client{{end}}
             </h2>
             <a href="/" class="btn btn-secondary">← Back to Clients</a>
         </div>
@@ -19,6 +19,12 @@
         {{if .Error}}
         <div class="alert alert-error">
             {{.Error}}
+        </div>
+        {{end}}
+
+        {{if .Static}}
+        <div class="alert alert-info">
+            This client comes from the clients file and can't be changed here.
         </div>
         {{end}}
 
@@ -65,7 +71,8 @@
                         name="name"
                         value="{{.Name}}"
                         placeholder="e.g., My Application"
-                        class="form-input"
+                        class="form-input{{if .Static}} form-input-readonly{{end}}"
+                        {{if .Static}}readonly{{end}}
                 >
                 <div class="form-help">
                     A descriptive name for this OIDC client (optional).
@@ -78,9 +85,10 @@
                         id="redirect_uris"
                         name="redirect_uris"
                         placeholder="https://example.com/auth/callback&#10;https://example.com/oauth/callback"
-                        class="form-input"
+                        class="form-input{{if .Static}} form-input-readonly{{end}}"
                         rows="4"
                         required
+                        {{if .Static}}readonly{{end}}
                 >{{joinRedirectURIs .RedirectURIs}}</textarea>
                 <div class="form-help">
                     Enter one redirect URI per line. Users will be redirected to one of these URLs after authentication.
@@ -102,6 +110,7 @@
             </div>
             {{end}}
 
+            {{if not .Static}}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">
                     {{if .IsNew}}Create Client{{else}}Update Client{{end}}
@@ -119,6 +128,7 @@
                 </button>
                 {{end}}
             </div>
+            {{end}}
         </form>
 
         {{if .IsEdit}}
