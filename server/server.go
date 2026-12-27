@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -39,6 +40,18 @@ import (
 // CtxConn is a key to look up a net.Conn stored in an HTTP request's context.
 type CtxConn struct{}
 
+// secretHash is the SHA-256 hash of an authorization code, access token or
+// refresh token.
+//
+// The server stores only hashes, so that reading its memory does not reveal
+// usable credentials and map lookups do not compare secrets directly.
+// The secrets are long random strings, so the hash needs no salt.
+type secretHash [sha256.Size]byte
+
+func hashSecret(secret string) secretHash {
+	return sha256.Sum256([]byte(secret))
+}
+
 // IDPServer handles OIDC identity provider operations
 type IDPServer struct {
 	lc          *local.Client
@@ -54,11 +67,11 @@ type IDPServer struct {
 	lazySigningKey lazy.SyncValue[*signingKey]
 	lazySigner     lazy.SyncValue[jose.Signer]
 
-	mu            sync.Mutex               // guards the fields below
-	code          map[string]*AuthRequest  // keyed by random hex
-	accessToken   map[string]*AuthRequest  // keyed by random hex
-	refreshToken  map[string]*AuthRequest  // keyed by random hex
-	funnelClients map[string]*FunnelClient // keyed by client ID
+	mu            sync.Mutex                  // guards the fields below
+	code          map[secretHash]*AuthRequest // keyed by hash of random hex
+	accessToken   map[secretHash]*AuthRequest // keyed by hash of random hex
+	refreshToken  map[secretHash]*AuthRequest // keyed by hash of random hex
+	funnelClients map[string]*FunnelClient    // keyed by client ID
 
 	// for bypassing application capability checks for testing
 	// see issue #44
@@ -170,9 +183,9 @@ func New(lc *local.Client, stateDir string, funnel, localTSMode, enableSTS bool)
 		funnel:        funnel,
 		localTSMode:   localTSMode,
 		enableSTS:     enableSTS,
-		code:          make(map[string]*AuthRequest),
-		accessToken:   make(map[string]*AuthRequest),
-		refreshToken:  make(map[string]*AuthRequest),
+		code:          make(map[secretHash]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
+		refreshToken:  make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 	}
 }

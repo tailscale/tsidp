@@ -60,7 +60,7 @@ func (s *IDPServer) serveUserInfo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	ar, ok := s.accessToken[tk]
+	ar, ok := s.accessToken[hashSecret(tk)]
 	s.mu.Unlock()
 	if !ok {
 		writeBearerError(w, http.StatusUnauthorized, "invalid_token", "invalid token")
@@ -70,7 +70,7 @@ func (s *IDPServer) serveUserInfo(w http.ResponseWriter, r *http.Request) {
 	if ar.ValidTill.Before(time.Now()) {
 		writeBearerError(w, http.StatusUnauthorized, "invalid_token", "token expired")
 		s.mu.Lock()
-		delete(s.accessToken, tk)
+		delete(s.accessToken, hashSecret(tk))
 		s.mu.Unlock()
 		return
 	}

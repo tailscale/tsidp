@@ -154,8 +154,8 @@ func TestExtraUserInfo(t *testing.T) {
 
 			// Insert a valid token into the idpServer
 			s := &IDPServer{
-				accessToken: map[string]*AuthRequest{
-					token: {
+				accessToken: map[secretHash]*AuthRequest{
+					hashSecret(token): {
 						ValidTill:  tt.tokenValidTill,
 						RemoteUser: remoteUser,
 						Scopes:     []string{"openid", "email", "profile"},
@@ -228,8 +228,8 @@ func TestUserInfoRealishEmail(t *testing.T) {
 
 			// Insert a valid token into the idpServer
 			s := &IDPServer{
-				accessToken: map[string]*AuthRequest{
-					token: {
+				accessToken: map[secretHash]*AuthRequest{
+					hashSecret(token): {
 						ValidTill:  time.Now().Add(1 * time.Minute),
 						RemoteUser: remoteUser,
 						Scopes:     []string{"openid", "email"},
@@ -293,8 +293,8 @@ func TestUserInfoScopeEnforcement(t *testing.T) {
 				ProfilePicURL: "https://example.com/alice.jpg",
 			}
 			s := &IDPServer{
-				accessToken: map[string]*AuthRequest{
-					token: {
+				accessToken: map[secretHash]*AuthRequest{
+					hashSecret(token): {
 						ValidTill: time.Now().Add(1 * time.Minute),
 						Scopes:    tt.scopes,
 						RemoteUser: &apitype.WhoIsResponse{

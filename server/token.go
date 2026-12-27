@@ -191,9 +191,9 @@ func (s *IDPServer) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.
 		return
 	}
 	s.mu.Lock()
-	ar, ok := s.code[code]
+	ar, ok := s.code[hashSecret(code)]
 	if ok {
-		delete(s.code, code)
+		delete(s.code, hashSecret(code))
 	}
 	s.mu.Unlock()
 	if !ok {
@@ -258,7 +258,7 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 	}
 
 	s.mu.Lock()
-	ar, ok := s.refreshToken[rt]
+	ar, ok := s.refreshToken[hashSecret(rt)]
 	if ok && ar.ValidTill.Before(time.Now()) {
 		ok = false
 	}
@@ -266,7 +266,7 @@ func (s *IDPServer) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Reque
 	// Delete the refresh token so it can not be reused. It is intentional that
 	// refresh tokens can only be used once to prevent various race conditions.
 	// If the response is an error the user will have to reauthenticate.
-	delete(s.refreshToken, rt)
+	delete(s.refreshToken, hashSecret(rt))
 
 	s.mu.Unlock()
 
@@ -422,7 +422,7 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 
 	// Validate subject token
 	s.mu.Lock()
-	ar, ok := s.accessToken[subjectToken]
+	ar, ok := s.accessToken[hashSecret(subjectToken)]
 	s.mu.Unlock()
 	if !ok {
 		writeHTTPError(w, r, http.StatusUnauthorized, ecInvalidGrant, "invalid subject token", nil)
@@ -491,7 +491,7 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 
 		// Validate and add actor information
 		s.mu.Lock()
-		actorAR, ok := s.accessToken[actorTokenParam]
+		actorAR, ok := s.accessToken[hashSecret(actorTokenParam)]
 		s.mu.Unlock()
 		if !ok || actorAR.ValidTill.Before(time.Now()) {
 			writeHTTPError(w, r, http.StatusBadRequest, ecInvalidRequest, "invalid or expired actor_token", nil)
@@ -546,7 +546,7 @@ func (s *IDPServer) serveTokenExchange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	mak.Set(&s.accessToken, newAccessToken, newAR)
+	mak.Set(&s.accessToken, hashSecret(newAccessToken), newAR)
 	s.mu.Unlock()
 
 	// Return RFC 8693 compliant response
@@ -683,12 +683,12 @@ func (s *IDPServer) issueTokens(w http.ResponseWriter, r *http.Request, ar *Auth
 	ar.ValidTill = exp
 	ar.NotValidBefore = nbf
 	ar.JTI = jti // Store the JWT ID for introspection
-	mak.Set(&s.accessToken, at, ar)
+	mak.Set(&s.accessToken, hashSecret(at), ar)
 
 	// Create a refresh token from the access token with longer validity
 	rtAuth := *ar // copy the authRequest
 	rtAuth.ValidTill = iat.Add(RefreshTokenDuration)
-	mak.Set(&s.refreshToken, rt, &rtAuth)
+	mak.Set(&s.refreshToken, hashSecret(rt), &rtAuth)
 	s.mu.Unlock()
 
 	slog.Info("token issued",
@@ -864,7 +864,7 @@ func (s *IDPServer) serveIntrospect(w http.ResponseWriter, r *http.Request) {
 
 	// Look up the token
 	s.mu.Lock()
-	ar, tokenExists := s.accessToken[token]
+	ar, tokenExists := s.accessToken[hashSecret(token)]
 	s.mu.Unlock()
 
 	// Initialize response with active: false (default for invalid/expired tokens)
@@ -878,7 +878,7 @@ func (s *IDPServer) serveIntrospect(w http.ResponseWriter, r *http.Request) {
 		if ar.ValidTill.Before(now) {
 			// Token expired, clean it up
 			s.mu.Lock()
-			delete(s.accessToken, token)
+			delete(s.accessToken, hashSecret(token))
 			s.mu.Unlock()
 			tokenExists = false
 		}

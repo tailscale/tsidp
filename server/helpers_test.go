@@ -27,8 +27,8 @@ func setupTestServer(t *testing.T, lc *local.Client) *IDPServer {
 	t.Helper()
 
 	srv := &IDPServer{
-		code:          make(map[string]*AuthRequest),
-		accessToken:   make(map[string]*AuthRequest),
+		code:          make(map[secretHash]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 		serverURL:     "https://test.ts.net",
 		stateDir:      t.TempDir(),

@@ -174,7 +174,7 @@ func TestUserInterfaceCSRF(t *testing.T) {
 func TestEditClientDeleteRevokesTokens(t *testing.T) {
 	alice := refreshRecheckWhoIs(501, "alice@example.com", nil)
 	srv := setupTestServer(t, newTestWhoIsClient(t, alice, false))
-	srv.refreshToken = make(map[string]*AuthRequest)
+	srv.refreshToken = make(map[secretHash]*AuthRequest)
 	srv.funnelClients["other-client"] = &FunnelClient{ID: "other-client", Secret: "other-secret"}
 
 	for _, id := range []string{"test-client", "other-client"} {
@@ -184,9 +184,9 @@ func TestEditClientDeleteRevokesTokens(t *testing.T) {
 			RemoteUser: alice,
 			ValidTill:  time.Now().Add(time.Hour),
 		}
-		srv.code[id+"-code"] = ar
-		srv.accessToken[id+"-at"] = ar
-		srv.refreshToken[id+"-rt"] = ar
+		srv.code[hashSecret(id+"-code")] = ar
+		srv.accessToken[hashSecret(id+"-at")] = ar
+		srv.refreshToken[hashSecret(id+"-rt")] = ar
 	}
 
 	form := url.Values{"action": {"delete"}}
@@ -203,17 +203,17 @@ func TestEditClientDeleteRevokesTokens(t *testing.T) {
 
 	stores := []struct {
 		suffix string
-		m      map[string]*AuthRequest
+		m      map[secretHash]*AuthRequest
 	}{
 		{"-code", srv.code},
 		{"-at", srv.accessToken},
 		{"-rt", srv.refreshToken},
 	}
 	for _, st := range stores {
-		if _, ok := st.m["test-client"+st.suffix]; ok {
+		if _, ok := st.m[hashSecret("test-client"+st.suffix)]; ok {
 			t.Errorf("test-client%s still present after delete", st.suffix)
 		}
-		if _, ok := st.m["other-client"+st.suffix]; !ok {
+		if _, ok := st.m[hashSecret("other-client"+st.suffix)]; !ok {
 			t.Errorf("other-client%s was removed", st.suffix)
 		}
 	}
