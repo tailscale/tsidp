@@ -162,7 +162,7 @@ func (s *IDPServer) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	mak.Set(&s.code, code, ar)
+	mak.Set(&s.code, hashSecret(code), ar)
 	s.mu.Unlock()
 
 	queryString := parsedURL.Query()

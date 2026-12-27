@@ -153,9 +153,9 @@ func TestResourceIndicators(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &IDPServer{
 				serverURL:     "https://idp.test.ts.net",
-				code:          make(map[string]*AuthRequest),
-				accessToken:   make(map[string]*AuthRequest),
-				refreshToken:  make(map[string]*AuthRequest),
+				code:          make(map[secretHash]*AuthRequest),
+				accessToken:   make(map[secretHash]*AuthRequest),
+				refreshToken:  make(map[secretHash]*AuthRequest),
 				funnelClients: make(map[string]*FunnelClient),
 			}
 
@@ -195,7 +195,7 @@ func TestResourceIndicators(t *testing.T) {
 			}
 
 			s.funnelClients["test-client"] = ar.FunnelRP
-			s.code[code] = ar
+			s.code[hashSecret(code)] = ar
 
 			// Add code to form data
 			tt.tokenFormData.Set("code", code)
@@ -223,13 +223,13 @@ func TestResourceIndicators(t *testing.T) {
 func TestIntrospectTokenExpiration(t *testing.T) {
 	s := &IDPServer{
 		serverURL:     "https://idp.test.ts.net",
-		accessToken:   make(map[string]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 	}
 
 	// Create an expired token
 	expiredToken := "expired-token"
-	s.accessToken[expiredToken] = &AuthRequest{
+	s.accessToken[hashSecret(expiredToken)] = &AuthRequest{
 		ValidTill: time.Now().Add(-10 * time.Minute), // expired
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
@@ -270,7 +270,7 @@ func TestIntrospectTokenExpiration(t *testing.T) {
 	}
 
 	// Verify token was deleted
-	if _, exists := s.accessToken[expiredToken]; exists {
+	if _, exists := s.accessToken[hashSecret(expiredToken)]; exists {
 		t.Error("expected expired token to be deleted")
 	}
 }
@@ -279,13 +279,13 @@ func TestIntrospectTokenExpiration(t *testing.T) {
 func TestIntrospectWithResources(t *testing.T) {
 	s := &IDPServer{
 		serverURL:     "https://idp.test.ts.net",
-		accessToken:   make(map[string]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 	}
 
 	// Create a token with resources
 	activeToken := "active-token-with-resources"
-	s.accessToken[activeToken] = &AuthRequest{
+	s.accessToken[hashSecret(activeToken)] = &AuthRequest{
 		ValidTill: time.Now().Add(10 * time.Minute), // not expired
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
@@ -351,14 +351,14 @@ func TestIntrospectWithResources(t *testing.T) {
 func TestIntrospectionRFC7662Compliance(t *testing.T) {
 	s := &IDPServer{
 		serverURL:     "https://idp.test.ts.net",
-		accessToken:   make(map[string]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 	}
 
 	// Create a token with all fields populated
 	activeToken := "test-token-rfc-compliance"
 	now := time.Now()
-	s.accessToken[activeToken] = &AuthRequest{
+	s.accessToken[hashSecret(activeToken)] = &AuthRequest{
 		ValidTill:      now.Add(10 * time.Minute),
 		IssuedAt:       now,
 		NotValidBefore: now.Add(-NotValidBeforeClockSkew),
@@ -580,13 +580,13 @@ func TestRefreshTokenFlow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &IDPServer{
 				serverURL:     "https://idp.test.ts.net",
-				refreshToken:  make(map[string]*AuthRequest),
+				refreshToken:  make(map[secretHash]*AuthRequest),
 				funnelClients: make(map[string]*FunnelClient),
 			}
 
 			// Set up test data
 			if tt.refreshToken == "valid-refresh-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[hashSecret(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -610,7 +610,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 					},
 				}
 				// The refresh grant looks the user up again.
-				s.lc = newTestWhoIsClient(t, s.refreshToken[tt.refreshToken].RemoteUser, false)
+				s.lc = newTestWhoIsClient(t, s.refreshToken[hashSecret(tt.refreshToken)].RemoteUser, false)
 
 				// Always set up the correct client for this refresh token
 				s.funnelClients["test-client"] = &FunnelClient{
@@ -620,7 +620,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 				// Don't set up the wrong client - it should be rejected as unknown
 			} else if tt.refreshToken == "expired-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[hashSecret(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -753,12 +753,12 @@ func TestTokenExpiration(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &IDPServer{
 				serverURL:   "https://idp.test.ts.net",
-				accessToken: make(map[string]*AuthRequest),
+				accessToken: make(map[secretHash]*AuthRequest),
 			}
 
 			// Create a test token
 			testToken := "test-access-token"
-			s.accessToken[testToken] = &AuthRequest{
+			s.accessToken[hashSecret(testToken)] = &AuthRequest{
 				ValidTill: time.Now().Add(-tt.tokenAge),
 				RemoteUser: &apitype.WhoIsResponse{
 					Node: &tailcfg.Node{
@@ -797,7 +797,7 @@ func TestTokenExpiration(t *testing.T) {
 					t.Errorf("expected error description containing %q in WWW-Authenticate header, got: %s", tt.expectError, authHeader)
 				}
 				// Verify token was deleted
-				if _, exists := s.accessToken[testToken]; exists {
+				if _, exists := s.accessToken[hashSecret(testToken)]; exists {
 					t.Error("expected expired token to be deleted")
 				}
 			}
@@ -829,7 +829,7 @@ func TestAuthorizationCodeExpiration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := setupTestServer(t, nil)
-			srv.code["test-code"] = &AuthRequest{
+			srv.code[hashSecret("test-code")] = &AuthRequest{
 				ClientID:    "test-client",
 				RedirectURI: "https://rp.example.com/callback",
 				FunnelRP:    srv.funnelClients["test-client"],
@@ -880,7 +880,7 @@ func TestAuthorizationCodeExpiration(t *testing.T) {
 			}
 
 			// Codes are single use, whether or not the exchange succeeded
-			if _, exists := srv.code["test-code"]; exists {
+			if _, exists := srv.code[hashSecret("test-code")]; exists {
 				t.Error("expected code to be deleted after use")
 			}
 		})
@@ -1005,7 +1005,7 @@ func TestRefreshTokenWithResources(t *testing.T) {
 					},
 				},
 			}
-			s.refreshToken[rt] = ar
+			s.refreshToken[hashSecret(rt)] = ar
 			s.funnelClients["test-client"] = ar.FunnelRP
 
 			// The refresh looks the user up again, so WhoIs returns the current
@@ -1053,7 +1053,7 @@ func TestRefreshTokenWithResources(t *testing.T) {
 			if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 				t.Fatalf("failed to unmarshal response: %v", err)
 			}
-			newRT := s.refreshToken[resp.RefreshToken]
+			newRT := s.refreshToken[hashSecret(resp.RefreshToken)]
 			if newRT == nil {
 				t.Fatal("new refresh token not found in server state")
 			}
@@ -1071,7 +1071,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	// Create refresh token with specific scopes
 	rt := "test-refresh-token-scopes"
 	originalScopes := []string{"openid", "profile"}
-	s.refreshToken[rt] = &AuthRequest{
+	s.refreshToken[hashSecret(rt)] = &AuthRequest{
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
 			Secret: "test-secret",
@@ -1092,7 +1092,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 			},
 		},
 	}
-	s.lc = newTestWhoIsClient(t, s.refreshToken[rt].RemoteUser, false)
+	s.lc = newTestWhoIsClient(t, s.refreshToken[hashSecret(rt)].RemoteUser, false)
 	s.funnelClients["test-client"] = &FunnelClient{
 		ID:     "test-client",
 		Secret: "test-secret",
@@ -1123,7 +1123,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	}
 
 	// Verify the new access token has the same scopes
-	if newAR, ok := s.accessToken[tokenResp.AccessToken]; ok {
+	if newAR, ok := s.accessToken[hashSecret(tokenResp.AccessToken)]; ok {
 		if len(newAR.Scopes) != len(originalScopes) {
 			t.Errorf("new access token has %d scopes, expected %d", len(newAR.Scopes), len(originalScopes))
 		}
@@ -1137,12 +1137,17 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	}
 
 	// Verify the new refresh token also has the same scopes
-	if newRT, ok := s.refreshToken[tokenResp.RefreshToken]; ok {
+	if newRT, ok := s.refreshToken[hashSecret(tokenResp.RefreshToken)]; ok {
 		if len(newRT.Scopes) != len(originalScopes) {
 			t.Errorf("new refresh token has %d scopes, expected %d", len(newRT.Scopes), len(originalScopes))
 		}
 	} else {
 		t.Error("new refresh token not found in server state")
+	}
+
+	// Verify the used refresh token was removed
+	if _, ok := s.refreshToken[hashSecret(rt)]; ok {
+		t.Error("used refresh token still in server state")
 	}
 }
 
@@ -1451,7 +1456,7 @@ func TestAZPClaimWithMultipleAudiences(t *testing.T) {
 				},
 				ValidTill: time.Now().Add(5 * time.Minute),
 			}
-			s.code[code] = ar
+			s.code[hashSecret(code)] = ar
 
 			// Exchange code for token
 			form := url.Values{
@@ -1678,8 +1683,8 @@ func TestServeToken(t *testing.T) {
 			}
 
 			s := &IDPServer{
-				code: map[string]*AuthRequest{
-					"valid-code": {
+				code: map[secretHash]*AuthRequest{
+					hashSecret("valid-code"): {
 						ClientID:    "test-client",
 						Nonce:       "nonce123",
 						RedirectURI: "https://rp.example.com/callback",
@@ -1689,7 +1694,7 @@ func TestServeToken(t *testing.T) {
 
 					// only for the extra claim included test
 					// which requires checking a client_id and client_secret
-					"extra-claim-included": {
+					hashSecret("extra-claim-included"): {
 						ClientID:    "test-client",
 						Nonce:       "nonce123",
 						RedirectURI: "https://rp.example.com/callback",
@@ -1906,7 +1911,7 @@ func TestServeTokenWithClientValidation(t *testing.T) {
 					srv.funnelClients[tt.authRequestClient] = funnelClientPtr
 				}
 
-				srv.code["valid-code"] = &AuthRequest{
+				srv.code[hashSecret("valid-code")] = &AuthRequest{
 					ClientID:    tt.authRequestClient,
 					Nonce:       "nonce123",
 					RedirectURI: tt.authRequestRedirect,
@@ -1977,7 +1982,7 @@ func TestServeTokenWithClientValidation(t *testing.T) {
 
 				// Verify access token was stored
 				srv.mu.Lock()
-				_, ok := srv.accessToken[resp.AccessToken]
+				_, ok := srv.accessToken[hashSecret(resp.AccessToken)]
 				srv.mu.Unlock()
 
 				if !ok {
@@ -1986,7 +1991,7 @@ func TestServeTokenWithClientValidation(t *testing.T) {
 
 				// Verify authorization code was consumed
 				srv.mu.Lock()
-				_, ok = srv.code[tt.code]
+				_, ok = srv.code[hashSecret(tt.code)]
 				srv.mu.Unlock()
 
 				if ok {

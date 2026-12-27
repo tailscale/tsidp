@@ -62,9 +62,9 @@ func TestScopeHandling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &IDPServer{
 				serverURL:     "https://idp.test.ts.net",
-				code:          make(map[string]*AuthRequest),
-				accessToken:   make(map[string]*AuthRequest),
-				refreshToken:  make(map[string]*AuthRequest),
+				code:          make(map[secretHash]*AuthRequest),
+				accessToken:   make(map[secretHash]*AuthRequest),
+				refreshToken:  make(map[secretHash]*AuthRequest),
 				funnelClients: make(map[string]*FunnelClient),
 			}
 
@@ -117,7 +117,7 @@ func TestScopeHandling(t *testing.T) {
 			}
 
 			ar.Scopes = validatedScopes
-			s.code[code] = ar
+			s.code[hashSecret(code)] = ar
 
 			// Verify scopes match expected
 			if len(ar.Scopes) != len(tt.expectedScopes) {
@@ -160,7 +160,7 @@ func TestScopeHandling(t *testing.T) {
 					t.Fatalf("failed to unmarshal token response: %v", err)
 				}
 
-				if tokenAR, ok := s.accessToken[tokenResp.AccessToken]; ok {
+				if tokenAR, ok := s.accessToken[hashSecret(tokenResp.AccessToken)]; ok {
 					if len(tokenAR.Scopes) != len(tt.expectedScopes) {
 						t.Errorf("access token has %d scopes, expected %d", len(tokenAR.Scopes), len(tt.expectedScopes))
 					}
@@ -347,9 +347,9 @@ func TestPKCE(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &IDPServer{
 				serverURL:     "https://idp.test.ts.net",
-				code:          make(map[string]*AuthRequest),
-				accessToken:   make(map[string]*AuthRequest),
-				refreshToken:  make(map[string]*AuthRequest),
+				code:          make(map[secretHash]*AuthRequest),
+				accessToken:   make(map[secretHash]*AuthRequest),
+				refreshToken:  make(map[secretHash]*AuthRequest),
 				funnelClients: make(map[string]*FunnelClient),
 			}
 
@@ -401,7 +401,7 @@ func TestPKCE(t *testing.T) {
 				}
 			}
 
-			s.code[code] = ar
+			s.code[hashSecret(code)] = ar
 
 			// Now test token exchange
 			form := url.Values{
@@ -604,7 +604,7 @@ func TestPKCEDowngrade(t *testing.T) {
 			// a rejected code cannot be redeemed by retrying without a
 			// code_verifier.
 			srv.mu.Lock()
-			_, ok := srv.code[code]
+			_, ok := srv.code[hashSecret(code)]
 			srv.mu.Unlock()
 			if ok {
 				t.Error("expected authorization code to be consumed")
@@ -631,9 +631,9 @@ func TestPKCEDowngrade(t *testing.T) {
 func TestPKCEWithRefreshToken(t *testing.T) {
 	s := &IDPServer{
 		serverURL:     "https://idp.test.ts.net",
-		code:          make(map[string]*AuthRequest),
-		accessToken:   make(map[string]*AuthRequest),
-		refreshToken:  make(map[string]*AuthRequest),
+		code:          make(map[secretHash]*AuthRequest),
+		accessToken:   make(map[secretHash]*AuthRequest),
+		refreshToken:  make(map[secretHash]*AuthRequest),
 		funnelClients: make(map[string]*FunnelClient),
 	}
 
@@ -667,7 +667,7 @@ func TestPKCEWithRefreshToken(t *testing.T) {
 		},
 		ValidTill: time.Now().Add(5 * time.Minute),
 	}
-	s.code[code] = ar
+	s.code[hashSecret(code)] = ar
 	s.lc = newTestWhoIsClient(t, ar.RemoteUser, false) // the refresh looks the user up again
 
 	// Step 2: Exchange code for tokens with code_verifier
@@ -969,7 +969,7 @@ func TestServeAuthorize(t *testing.T) {
 
 			// Verify the auth request was stored
 			srv.mu.Lock()
-			ar, ok := srv.code[code]
+			ar, ok := srv.code[hashSecret(code)]
 			srv.mu.Unlock()
 
 			if !ok {
@@ -1056,7 +1056,7 @@ func TestOfflineAccessScope(t *testing.T) {
 			}
 
 			srv.mu.Lock()
-			ar, ok := srv.code[code]
+			ar, ok := srv.code[hashSecret(code)]
 			srv.mu.Unlock()
 			if !ok {
 				t.Fatal("authorize: expected authorization request to be stored")
@@ -1109,7 +1109,7 @@ func TestOfflineAccessScope(t *testing.T) {
 				t.Fatalf("refresh: failed to unmarshal response: %v", err)
 			}
 			srv.mu.Lock()
-			refreshedAR, ok := srv.accessToken[refreshResp.AccessToken]
+			refreshedAR, ok := srv.accessToken[hashSecret(refreshResp.AccessToken)]
 			srv.mu.Unlock()
 			if !ok {
 				t.Fatal("refresh: new access token not found in server state")
