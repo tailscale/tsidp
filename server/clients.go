@@ -36,6 +36,10 @@ type FunnelClient struct {
 
 	// backwards compatibility for old clients that used a single string
 	RedirectURI string `json:"redirect_uri"`
+
+	// fromMetadata is true for a client that comes from a client ID metadata
+	// document. It is a public client: it has no secret and is never stored.
+	fromMetadata bool
 }
 
 const funnelClientsFile = "oidc-funnel-clients.json"

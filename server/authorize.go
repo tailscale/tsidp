@@ -75,6 +75,16 @@ func (s *IDPServer) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	funnelClient, ok := s.funnelClients[clientID]
 	s.mu.Unlock()
 
+	if !ok && s.isMetadataClientID(clientID) {
+		var err error
+		funnelClient, err = s.fetchMetadataClient(r.Context(), clientID)
+		if err != nil {
+			writeHTTPError(w, r, http.StatusBadRequest, ecInvalidClient, err.Error(), nil)
+			return
+		}
+		ok = true
+	}
+
 	if !ok {
 		writeHTTPError(w, r, http.StatusBadRequest, ecInvalidClient, "invalid client ID", nil)
 		return
@@ -159,6 +169,17 @@ func (s *IDPServer) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeHTTPError(w, r, http.StatusInternalServerError, ecServerError, "invalid redirect URI", err)
 		return
+	}
+
+	if funnelClient.fromMetadata {
+		// Without a secret, the code challenge is what ties the code to the client.
+		if ar.CodeChallengeMethod != "S256" {
+			redirectAuthError(w, r, redirectURI, ecInvalidRequest, "code_challenge with code_challenge_method S256 is required", state)
+			return
+		}
+		if !s.confirmMetadataClient(w, r, ar) {
+			return
+		}
 	}
 
 	s.mu.Lock()

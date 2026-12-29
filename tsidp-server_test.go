@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -142,5 +143,17 @@ func TestParseLoginServer(t *testing.T) {
 				t.Errorf("parseLoginServer(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseCIMDAllowedHosts(t *testing.T) {
+	got, err := parseCIMDAllowedHosts(" Claude.ai, localhost:8443,,")
+	if want := []string{"claude.ai", "localhost:8443"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+	for _, s := range []string{"https://claude.ai", "claude.ai/oauth", "*.claude.ai", "claude.ai;example.com", "user@claude.ai"} {
+		if got, err := parseCIMDAllowedHosts(s); err == nil {
+			t.Errorf("parseCIMDAllowedHosts(%q) = %q, want an error", s, got)
+		}
 	}
 }

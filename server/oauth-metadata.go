@@ -29,6 +29,7 @@ type openIDProviderMetadata struct {
 	GrantTypesSupported               views.Slice[string] `json:"grant_types_supported,omitempty"`
 	TokenEndpointAuthMethodsSupported views.Slice[string] `json:"token_endpoint_auth_methods_supported,omitempty"`
 	CodeChallengeMethodsSupported     views.Slice[string] `json:"code_challenge_methods_supported,omitempty"`
+	ClientIDMetadataDocumentSupported bool                `json:"client_id_metadata_document_supported,omitempty"`
 }
 
 // oauthAuthorizationServerMetadata is a representation of
@@ -47,6 +48,7 @@ type oauthAuthorizationServerMetadata struct {
 	AuthorizationDetailsTypesSupported views.Slice[string] `json:"authorization_details_types_supported,omitempty"`
 	ResourceIndicatorsSupported        bool                `json:"resource_indicators_supported,omitempty"`
 	CodeChallengeMethodsSupported      views.Slice[string] `json:"code_challenge_methods_supported,omitempty"`
+	ClientIDMetadataDocumentSupported  bool                `json:"client_id_metadata_document_supported,omitempty"`
 }
 
 // Supported OpenID/OAuth metadata constants
@@ -79,6 +81,10 @@ var (
 	// OAuth 2.0 specific metadata constants
 	oauthSupportedGrantTypes               = views.SliceOf([]string{"authorization_code", "refresh_token"})
 	oauthSupportedTokenEndpointAuthMethods = views.SliceOf([]string{"client_secret_post", "client_secret_basic"})
+
+	// Clients from a metadata document are public. Some, Claude among them, only
+	// use one if they see "none" here.
+	oauthSupportedTokenEndpointAuthMethodsCIMD = views.SliceOf([]string{"client_secret_post", "client_secret_basic", "none"})
 
 	// PKCE support (RFC 7636)
 	pkceCodeChallengeMethodsSupported = views.SliceOf([]string{"plain", "S256"})
@@ -126,6 +132,11 @@ func (s *IDPServer) serveOpenIDConfig(w http.ResponseWriter, r *http.Request) {
 	// Only expose registration endpoint over tailnet, not funnel
 	if !isFunnelRequest(r) {
 		metadata.RegistrationEndpoint = s.serverURL + "/register"
+	} else if len(s.cimdAllowedHosts) > 0 {
+		// Clients that can't register use a metadata document instead. Those on
+		// the tailnet keep registering, also from hosts that aren't allowed here.
+		metadata.ClientIDMetadataDocumentSupported = true
+		metadata.TokenEndpointAuthMethodsSupported = oauthSupportedTokenEndpointAuthMethodsCIMD
 	}
 
 	if err := je.Encode(metadata); err != nil {
@@ -174,6 +185,11 @@ func (s *IDPServer) serveOAuthMetadata(w http.ResponseWriter, r *http.Request) {
 	// Only expose registration endpoint over tailnet, not funnel
 	if !isFunnelRequest(r) {
 		metadata.RegistrationEndpoint = s.serverURL + "/register"
+	} else if len(s.cimdAllowedHosts) > 0 {
+		// Clients that can't register use a metadata document instead. Those on
+		// the tailnet keep registering, also from hosts that aren't allowed here.
+		metadata.ClientIDMetadataDocumentSupported = true
+		metadata.TokenEndpointAuthMethodsSupported = oauthSupportedTokenEndpointAuthMethodsCIMD
 	}
 
 	if err := je.Encode(metadata); err != nil {
