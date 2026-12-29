@@ -50,6 +50,9 @@ type IDPServer struct {
 	localTSMode bool // use local tailscaled instead of tsnet
 	enableSTS   bool
 
+	cimdAllowedHosts []string          // hosts that may serve client metadata documents
+	cimdTransport    http.RoundTripper // fetches them; nil means http.DefaultTransport
+
 	lazyMux        lazy.SyncValue[http.Handler]
 	lazySigningKey lazy.SyncValue[*signingKey]
 	lazySigner     lazy.SyncValue[jose.Signer]

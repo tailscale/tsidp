@@ -45,6 +45,7 @@ var (
 	flagHostname           = flag.String("hostname", cmp.Or(envknob.String("TS_HOSTNAME"), "idp"), "tsnet hostname to use instead of idp")
 	flagDir                = flag.String("dir", envknob.String("TS_STATE_DIR"), "tsnet state directory; a default one will be created if not provided")
 	flagEnableSTS          = flag.Bool("enable-sts", envknob.Bool("TSIDP_ENABLE_STS"), "enable OIDC STS token exchange support")
+	flagCIMDAllowedHosts   = flag.String("cimd-allowed-hosts", envknob.String("TSIDP_CIMD_ALLOWED_HOSTS"), "comma-separated hosts (e.g. claude.ai) whose OAuth clients can sign in with a client ID metadata document instead of registering; empty means none")
 	flagAdvertiseTags      = flag.String("advertise-tags", envknob.String("TS_ADVERTISE_TAGS"), "comma-separated advertise tags (e.g. tag:tsidp,tag:server); required when using OAuth client secrets")
 	flagAuthKeyFile        = flag.String("authkey-file", envknob.String("TS_AUTHKEY_FILE"), "read the Tailscale auth key from this file instead of TS_AUTHKEY (e.g. for Docker/Kubernetes secrets); don't set both")
 	flagLoginServer        = flag.String("login-server", envknob.String("TS_LOGIN_SERVER"), "base URL of the control server to use instead of the Tailscale default (e.g. a Headscale server); empty means the Tailscale default")
@@ -93,6 +94,12 @@ func main() {
 	loginServer, err := parseLoginServer(*flagLoginServer)
 	if err != nil {
 		slog.Error("invalid -login-server", slog.Any("error", err))
+		os.Exit(1)
+	}
+
+	cimdAllowedHosts, err := parseCIMDAllowedHosts(*flagCIMDAllowedHosts)
+	if err != nil {
+		slog.Error("invalid -cimd-allowed-hosts", slog.Any("error", err))
 		os.Exit(1)
 	}
 
@@ -237,6 +244,7 @@ func main() {
 	)
 
 	srv.SetServerURL(strings.TrimSuffix(st.Self.DNSName, "."), *flagPort)
+	srv.SetCIMDAllowedHosts(cimdAllowedHosts)
 
 	// Load funnel clients from disk if they exist, regardless of whether funnel is enabled
 	// This ensures OIDC clients persist across restarts
@@ -413,6 +421,24 @@ func envIntOr(envVar string, implicitValue int) int {
 		return implicitValue
 	}
 	return val
+}
+
+// parseCIMDAllowedHosts splits the -cimd-allowed-hosts value into lowercase
+// hosts, each with an optional port.
+func parseCIMDAllowedHosts(s string) ([]string, error) {
+	var hosts []string
+	for host := range strings.SplitSeq(s, ",") {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host == "" {
+			continue
+		}
+		// Catch entries that could never match, such as a URL or a wildcard.
+		if u, err := url.Parse("https://" + host); err != nil || u.Host != host || strings.ContainsAny(host, "*;") {
+			return nil, fmt.Errorf("%q is not a host name", host)
+		}
+		hosts = append(hosts, host)
+	}
+	return hosts, nil
 }
 
 // parseLoginServer validates the -login-server value and returns the

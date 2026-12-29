@@ -981,6 +981,15 @@ func (ar *AuthRequest) allowRelyingParty(r *http.Request) (int, error) {
 		clientSecret = r.FormValue("client_secret")
 	}
 
+	// A client from a metadata document has no secret. Its code is bound to it
+	// by PKCE, and its refresh tokens work only once.
+	if ar.FunnelRP.fromMetadata {
+		if clientID != ar.FunnelRP.ID {
+			return http.StatusBadRequest, fmt.Errorf("tsidp: client_id mismatch")
+		}
+		return http.StatusOK, nil
+	}
+
 	if clientID == "" || clientSecret == "" {
 		return http.StatusUnauthorized, fmt.Errorf("tsidp: missing client credentials")
 	}

@@ -187,6 +187,7 @@ The `tsidp-server` is configured by several command-line flags:
 | `-use-local-tailscaled`        | Use local tailscaled instead of tsnet                                                              | `false`  |
 | `-funnel`                      | Use Tailscale Funnel to make tsidp available on the public internet so it works with SaaS products | disabled |
 | `-enable-sts`                  | Enable OAuth token exchange using RFC 8693                                                         | disabled |
+| `-cimd-allowed-hosts <hosts>`  | Hosts whose [CIMD clients](#connecting-cloud-mcp-clients-over-funnel) may sign in, e.g. `claude.ai` | `""`     |
 | `-advertise-tags <tags>`       | Comma-separated advertise tags (e.g. `tag:tsidp`). Required when using OAuth client secrets        | `""`     |
 | `-login-server <url>`          | Base URL of a non-Tailscale control server (e.g. Headscale). Must be an http(s) URL                | `""`     |
 | `-log <level>`                 | Set logging level: `debug`, `info`, `warn`, `error`                                                | `info`   |
@@ -230,6 +231,7 @@ The Docker image exposes the CLI flags through environment variables. If omitted
 | `TSIDP_USE_LOCAL_TAILSCALED=1`           | `-use-local-tailscaled`    |
 | `TSIDP_USE_FUNNEL=1`                     | `-funnel`                  |
 | `TSIDP_ENABLE_STS=1`                     | `-enable-sts`              |
+| `TSIDP_CIMD_ALLOWED_HOSTS=<hosts>`       | `-cimd-allowed-hosts <hosts>` |
 | `TSIDP_LOG=<level>`                      | `-log <level>`             |
 | `TSIDP_DEBUG_TSNET=1`                    | `-debug-tsnet`             |
 | `TSIDP_DEBUG_ALL_REQUESTS=1`             | `-debug-all-requests`      |
@@ -261,6 +263,21 @@ tsidp supports all of the endpoints required & suggested by the [MCP Authorizati
 
 - [MCP Client / Server](./examples/mcp-server/README.md)
 - [MCP Client / Gateway Server](./examples/mcp-gateway/README.md)
+
+### Connecting cloud MCP clients over Funnel
+
+A cloud client such as Claude reaches tsidp through Funnel, where dynamic client registration is not available. It can use an [OAuth Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration) (CIMD) instead: its `client_id` is an `https://` URL, and tsidp reads the client's redirect URIs from the JSON document at that URL. There is no client to register and no secret to copy.
+
+This is off by default. To turn it on, list the hosts whose clients you want to accept:
+
+```bash
+tsidp-server -funnel -cimd-allowed-hosts claude.ai
+```
+
+- Hosts are matched exactly, with no wildcards. tsidp never fetches a document from any other host.
+- Only list a host if you trust everyone who can publish files on it.
+- Signing in still requires a device on your tailnet, and tsidp asks the user to approve the client every time.
+- MCP clients name the MCP server as a `resource`, so users need [a grant for it](./examples/mcp-server/README.md#2-update-the-acl-rules-on-your-tailnet).
 
 ## Support
 

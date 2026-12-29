@@ -30,6 +30,9 @@ var listHTML string
 //go:embed ui-edit.html
 var editHTML string
 
+//go:embed ui-consent.html
+var consentHTML string
+
 //go:embed ui-footer.html
 var footerHTML string
 
@@ -42,8 +45,9 @@ var tmplFuncs = template.FuncMap{
 }
 
 var (
-	listTmpl *template.Template
-	editTmpl *template.Template
+	listTmpl    *template.Template
+	editTmpl    *template.Template
+	consentTmpl *template.Template
 )
 
 func init() {
@@ -62,6 +66,10 @@ func init() {
 	e := newBase()
 	template.Must(e.New("edit").Parse(editHTML))
 	editTmpl = e
+
+	c := newBase()
+	template.Must(c.New("consent").Parse(consentHTML))
+	consentTmpl = c
 }
 
 var processStart = time.Now()
@@ -71,6 +79,13 @@ var processStart = time.Now()
 func (s *IDPServer) handleUI(w http.ResponseWriter, r *http.Request) {
 	if isFunnelRequest(r) {
 		writeHTTPError(w, r, http.StatusUnauthorized, ecAccessDenied, "not available over funnel", nil)
+		return
+	}
+
+	// The consent page needs the stylesheet too, and its users may have no
+	// access to the admin UI.
+	if r.URL.Path == "/style.css" {
+		http.ServeContent(w, r, "ui-style.css", processStart, strings.NewReader(styleCSS))
 		return
 	}
 
@@ -91,9 +106,6 @@ func (s *IDPServer) handleUI(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/new":
 		s.handleNewClient(w, r)
-		return
-	case "/style.css":
-		http.ServeContent(w, r, "ui-style.css", processStart, strings.NewReader(styleCSS))
 		return
 	}
 

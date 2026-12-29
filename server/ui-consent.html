@@ -1,0 +1,39 @@
+{{define "title"}}Allow {{.ClientHost}} - Tailscale OIDC Identity Provider{{end}}
+
+{{define "content"}}
+<main>
+    <div class="form-container">
+        <div class="form-header">
+            <h2>Allow {{.ClientHost}} to sign in as you?</h2>
+        </div>
+
+        <form method="POST" action="/authorize" class="client-info">
+            <p class="form-group">An app from <strong>{{.ClientHost}}</strong> that calls itself “{{.ClientName}}” is asking to use your Tailscale identity.</p>
+
+            <dl class="form-group">
+                <dt>Signing in as</dt>
+                <dd>{{.LoginName}}</dd>
+                {{with .Params.resource}}
+                <dt>For</dt>
+                <dd class="redirect-uris">{{range .}}<span class="redirect-uri">{{.}}</span>{{end}}</dd>
+                {{end}}
+                <dt>Access</dt>
+                <dd>{{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{end}}</dd>
+                <dt>Sends you to</dt>
+                <dd class="redirect-uri">{{.RedirectURI}}</dd>
+            </dl>
+
+            <p class="warning">Only approve if you just started this sign-in yourself.</p>
+
+            {{range $name, $values := .Params}}{{range $values}}
+            <input type="hidden" name="{{$name}}" value="{{.}}">
+            {{end}}{{end}}
+
+            <div class="form-actions">
+                <button type="submit" name="consent" value="approve" class="btn btn-primary">Approve</button>
+                <button type="submit" name="consent" value="cancel" class="btn btn-secondary">Cancel</button>
+            </div>
+        </form>
+    </div>
+</main>
+{{end}}
